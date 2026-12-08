@@ -593,11 +593,31 @@ def _is_hub_page(url: str, text: str) -> bool:
 # da frase, sobrevive ao corte da legenda e é clicável. Montado em código a
 # partir da URL realmente lida — nunca pedido ao modelo, que erra URL mas
 # acerta o número.
-_CITATION_RE = re.compile(r"[ \t]*\[(\d{1,2})\]")
+#
+# Correção de 08/12/2026 (mesmo bug do v2, rodada 2 — v1 está em produção,
+# a correção mínima foi portada): o conversor tocava em QUALQUER [n] do
+# texto. "sys.argv[0]" dentro de crase virava "sys.argv" (factualmente
+# errado) e índice de código dentro de bloco ``` ganhava link. Duas defesas:
+# 1. código nunca é tocado — trecho inline (`...`) nem bloco cercado (```);
+# 2. fora de código, [n] colado a identificador, ] ou ) imediatamente antes
+#    é índice (argv[1], x)[2], a][3]), não citação — nem a ^ de nota de
+#    rodapé ([^1]).
+# Regiões protegidas: bloco cercado (``` na linha até o ``` de fechamento)
+# ou trecho inline — o par de crases com backreference casa runs de 1+
+# crases, então ``x ` y`` funciona.
+_CIT_PROTECTED_RE = re.compile(
+    r"^```[^\n]*\n.*?^```[ \t]*$|(`+)(?:(?!\1).)*?\1",
+    re.M | re.S,
+)
+_CITATION_RE = re.compile(r"[ \t]*(?<![\w\]\)\^])\[(\d{1,2})\]")
 
 
 def _label_citations(summary: str, pages_read: list[tuple[dict, str, str]]) -> str:
-    """Troca [n] por link markdown [dominio](url); apaga [n] sem fonte."""
+    """Troca [n] por link markdown [dominio](url); apaga [n] sem fonte.
+
+    Trechos de código (inline `...` ou bloco ```) e [n] colado a
+    identificador, ] ou ) — índices como sys.argv[0] — ficam intactos.
+    """
     links: dict[int, str] = {}
     for i, (_, url, _) in enumerate(pages_read, 1):
         host = urlsplit(url).netloc.lower()
@@ -612,7 +632,19 @@ def _label_citations(summary: str, pages_read: list[tuple[dict, str, str]]) -> s
             return ""
         return f" {links[n]}"
 
-    return _CITATION_RE.sub(swap, summary)
+    def convert(text: str) -> str:
+        return _CITATION_RE.sub(swap, text)
+
+    # Converte só os trechos FORA de código: [n] dentro de `...` ou de bloco
+    # ``` é índice de linguagem, não marcador de fonte (bug de 08/12/2026).
+    out: list[str] = []
+    pos = 0
+    for m in _CIT_PROTECTED_RE.finditer(summary):
+        out.append(convert(summary[pos : m.start()]))
+        out.append(m.group(0))
+        pos = m.end()
+    out.append(convert(summary[pos:]))
+    return "".join(out)
 
 
 def _page_cost(r: dict, url: str, page: str) -> int:
