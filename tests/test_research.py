@@ -1011,6 +1011,30 @@ class TestLabelCitations:
     def test_no_pages_strips_everything(self):
         assert research._label_citations("Alegação [1] solta [2].", []) == "Alegação solta."
 
+    # --- Correção de 08/12/2026 (bug do v2, rodada 2): código é intocado ---
+
+    def test_inline_code_untouched(self):
+        texto = "o primeiro é `sys.argv[0]` e o segundo `lista[1]`."
+        assert research._label_citations(texto, self._PAGES) == texto
+
+    def test_fenced_block_untouched(self):
+        texto = "exemplo:\n\n```python\nidade = int(sys.argv[2])\nprint(x[2])\n```\n\nfim"
+        assert research._label_citations(texto, self._PAGES) == texto
+
+    def test_index_outside_code_untouched(self):
+        for texto in (
+            "acesse dados[3] na lista",
+            "o valor x)[2] aparece aqui",
+            "matriz a][3] sobra",
+            "nota de rodapé[^1] no texto",
+        ):
+            assert research._label_citations(texto, self._PAGES) == texto
+
+    def test_citation_after_code_still_converts(self):
+        out = research._label_citations("use `sys.argv[1]` conforme [1].", self._PAGES)
+        assert "`sys.argv[1]`" in out
+        assert "](http" in out
+
 
 class TestSearchHealthNote:
     """Aviso de infraestrutura: só quando os motores mortos são maioria.
